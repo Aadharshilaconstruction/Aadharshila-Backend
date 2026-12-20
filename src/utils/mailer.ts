@@ -227,3 +227,30 @@ export async function sendCustomerConfirmation(data: InquiryEmail) {
     attachments: [{ filename: "logo.png", path: path.resolve("assets/logo.png"), cid: "logo" }],
   });
 }
+export async function sendSecurityAlert(title: string, details: string[]) {
+  const when = new Date().toLocaleString("en-GB", { timeZone: "Asia/Kathmandu", dateStyle: "medium", timeStyle: "short" });
+  const lines = [...details, `Time: ${when} (Nepal time)`];
+
+  await transporter().sendMail({
+    from: `"Aadharshila Security" <${process.env.SMTP_USER}>`,
+    to: process.env.ADMIN_EMAIL,
+    subject: `Security alert: ${title}`,
+    text: [title, ...lines].join("\n"),
+    html: `
+      <div style="background:#f6f4ef;padding:28px 12px;font-family:Arial,Helvetica,sans-serif">
+        <div style="max-width:480px;margin:auto;background:#fff;border-radius:14px;border-top:5px solid #d64541;padding:32px 28px;text-align:center">
+          <img src="cid:logo" alt="Aadharshila" width="80" />
+          <p style="margin:22px 0 6px;color:#d64541;font-size:11px;letter-spacing:3px">SECURITY ALERT</p>
+          <h1 style="margin:0 0 18px;font:normal 22px Georgia,serif;color:#252622">${escapeHtml(title)}</h1>
+          <div style="text-align:left;background:#f6f4ef;border-radius:8px;padding:12px 16px">
+            ${lines.map((line) => `<p style="margin:6px 0;color:#4a4c46;font-size:14px">${escapeHtml(line)}</p>`).join("")}
+          </div>
+          <p style="margin:18px 0 0;color:#8a8d85;font-size:12px;line-height:1.6">
+            If this wasn't you, open Admin → Settings → Password and change your password right away,
+            then use "Sign out of all devices".
+          </p>
+        </div>
+      </div>`,
+    attachments: [{ filename: "logo.png", path: path.resolve("assets/logo.png"), cid: "logo" }],
+  });
+}

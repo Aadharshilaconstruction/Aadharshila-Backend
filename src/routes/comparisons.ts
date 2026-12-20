@@ -67,11 +67,15 @@ router.post("/image", requireAdmin, upload.single("image"), (req, res, next) => 
     res.status(400).json({ message: "Choose a JPG, PNG or WebP image" });
     return;
   }
+
   cloudinary.uploader
-    .upload_stream({ folder: "aadharshila" }, (err, result) => {
-      if (err || !result) return next(err);
-      res.json({ url: result.secure_url, publicId: result.public_id });
-    })
+    .upload_stream(
+      { folder: "aadharshila", resource_type: "image", allowed_formats: ["jpg", "jpeg", "png", "webp"] },
+      (err, result) => {
+        if (err || !result) return next(err);
+        res.json({ url: result.secure_url, publicId: result.public_id });
+      },
+    )
     .end(req.file.buffer);
 });
 

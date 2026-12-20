@@ -9,6 +9,8 @@ const adminSchema = new Schema({
   otpAttempts: { type: Number, default: 0 },
   resetTokenHash: String,
   resetExpires: Date,
+    failedLogins: { type: Number, default: 0 },
+  lockUntil: Date,
 });
 
 export const Admin = model("Admin", adminSchema);

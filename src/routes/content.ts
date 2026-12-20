@@ -10,13 +10,25 @@ const visible = (data: unknown) =>
       )
     : data;
 
+ const PRIVATE_FIELDS: Record<string, string[]> = {
+  "aadharshila-admin-settings": ["adminEmail", "adminName"],
+};
+
+const publicView = (key: string, data: unknown) => {
+  const hidden = PRIVATE_FIELDS[key];
+  if (!hidden || !data || typeof data !== "object" || Array.isArray(data)) return visible(data);
+  const copy = { ...(data as Record<string, unknown>) };
+  hidden.forEach((field) => delete copy[field]);
+  return copy;
+};   
+
 const router = Router();
 
 router.get("/", async (req, res) => {
   const isAdmin = await isAdminRequest(req);
   const docs = await Content.find().lean();
   const content = Object.fromEntries(
-    docs.map((doc) => [doc._id, isAdmin ? doc.data : visible(doc.data)]),
+    docs.map((doc) => [doc._id, isAdmin ? doc.data : publicView(String(doc._id), doc.data)]),
   );
   res.json({ isAdmin, content });
 });

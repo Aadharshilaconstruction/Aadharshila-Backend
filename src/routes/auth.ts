@@ -5,7 +5,7 @@ import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import { z } from "zod";
 import { Admin } from "../models/Admin.js";
-import { sendResetCode } from "../utils/mailer.js";
+import { sendResetCode, sendSecurityAlert } from "../utils/mailer.js";
 
 const router = Router();
 
@@ -46,7 +46,7 @@ const strongPassword = z
 
 export async function isAdminRequest(req: Request) {
   try {
-    const payload = jwt.verify(req.cookies.admin_token, process.env.JWT_SECRET!) as { v: number };
+    const payload = jwt.verify(req.cookies.admin_token, process.env.JWT_SECRET!, { algorithms: ["HS256"] }) as { v: number };
     return payload.v === (await getAdmin())!.tokenVersion;
   } catch {
     return false;
@@ -60,23 +60,46 @@ export const requireAdmin: RequestHandler = async (req, res, next) => {
 
 router.post("/login", limiter(10), async (req, res) => {
   const { email, password, remember } = req.body ?? {};
-  const admin = await getAdmin();
-  const valid =
-    typeof email === "string" &&
-    typeof password === "string" &&
-    isAdminEmail(email) &&
-    (await bcrypt.compare(password, admin!.passwordHash));
+  const admin = (await getAdmin())!;
+
+  if (admin.lockUntil && admin.lockUntil > new Date()) {
+    res.status(423).json({ message: "Too many failed attempts. Please try again in 15 minutes." });
+    return;
+  }
+
+  // Always check the password, so response time doesn't reveal whether the email was right
+  const passwordOk = typeof password === "string" && (await bcrypt.compare(password, admin.passwordHash));
+  const valid = typeof email === "string" && isAdminEmail(email) && passwordOk;
 
   if (!valid) {
+    const failed = admin.failedLogins + 1;
+    await Admin.updateOne(
+      { _id: "admin" },
+      failed >= 5
+        ? { $set: { failedLogins: 0, lockUntil: new Date(Date.now() + 15 * 60_000) } }
+        : { $set: { failedLogins: failed } },
+    );
     res.status(401).json({ message: "Wrong email or password" });
     return;
   }
 
-  const token = jwt.sign({ v: admin!.tokenVersion }, process.env.JWT_SECRET!, { expiresIn: "7d" });
+  await Admin.updateOne({ _id: "admin" }, { $set: { failedLogins: 0 }, $unset: { lockUntil: 1 } });
+
+  const token = jwt.sign({ v: admin.tokenVersion }, process.env.JWT_SECRET!, {
+    algorithm: "HS256",
+    expiresIn: remember ? "7d" : "12h",
+  });
   res.cookie("admin_token", token, {
     ...cookieOptions,
     ...(remember ? { maxAge: 7 * 24 * 60 * 60 * 1000 } : {}),
   });
+
+  sendSecurityAlert("New admin sign-in", [
+    "Someone signed in to the admin panel.",
+    `IP address: ${req.ip}`,
+    `Device: ${(req.get("user-agent") ?? "unknown").slice(0, 120)}`,
+  ]).catch((err) => console.error("Alert failed:", err));
+
   res.json({ ok: true });
 });
 
@@ -175,8 +198,23 @@ router.post("/change-password", limiter(5), requireAdmin, async (req, res) => {
   );
 
   // Other signed-in devices are logged out; this one stays signed in
-  const token = jwt.sign({ v: updated!.tokenVersion }, process.env.JWT_SECRET!, { expiresIn: "7d" });
+  const token = jwt.sign({ v: updated!.tokenVersion }, process.env.JWT_SECRET!, {
+    algorithm: "HS256",
+    expiresIn: "7d",
+  });
   res.cookie("admin_token", token, { ...cookieOptions, maxAge: 7 * 24 * 60 * 60 * 1000 });
+
+  sendSecurityAlert("Your admin password was changed", [
+    `IP address: ${req.ip}`,
+    `Device: ${(req.get("user-agent") ?? "unknown").slice(0, 120)}`,
+  ]).catch((err) => console.error("Alert failed:", err));
+
+  res.json({ ok: true });
+});
+
+router.post("/logout-all", requireAdmin, async (_req, res) => {
+  await Admin.updateOne({ _id: "admin" }, { $inc: { tokenVersion: 1 } });
+  res.clearCookie("admin_token", cookieOptions);
   res.json({ ok: true });
 });
 
