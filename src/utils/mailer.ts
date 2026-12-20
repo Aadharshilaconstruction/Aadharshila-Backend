@@ -1,3 +1,4 @@
+import { Content } from "../models/Content.js";
 import path from "node:path";
 import nodemailer from "nodemailer";
 
@@ -131,12 +132,73 @@ export async function sendResetCode(code: string) {
     attachments: [{ filename: "logo.png", path: path.resolve("assets/logo.png"), cid: "logo" }],
   });
 }
+async function getSiteInfo() {
+  const doc = await Content.findById("aadharshila-admin-settings").lean();
+  const s = (doc?.data ?? {}) as Record<string, any>;
+  const safeUrl = (url: unknown) => (typeof url === "string" && /^https?:\/\//i.test(url.trim()) ? url.trim() : "");
+
+  const socials = [
+    { label: "Instagram", url: safeUrl(s.instagram) },
+    { label: "Facebook", url: safeUrl(s.facebook) },
+    ...(Array.isArray(s.extraLinks)
+      ? s.extraLinks.map((link: any) => ({ label: String(link?.label ?? "").trim(), url: safeUrl(link?.url) }))
+      : []),
+  ].filter((link) => link.label && link.url);
+
+  const origin = process.env.CLIENT_ORIGIN?.split(",")[0].trim() ?? "";
+  return {
+    socials,
+    phone: String(s.phone ?? "").trim(),
+    email: String(s.email ?? "").trim(),
+    address: String(s.address ?? "").trim(),
+    website: origin.startsWith("https://") ? origin : "",
+  };
+}
+
+
 export async function sendCustomerConfirmation(data: InquiryEmail) {
+  const info = await getSiteInfo().catch(() => ({
+    socials: [] as { label: string; url: string }[],
+    phone: "",
+    email: "",
+    address: "",
+    website: "",
+  }));
+
+  const pills = info.socials
+    .map(
+      (link) =>
+        `<a href="${escapeHtml(link.url)}" style="display:inline-block;margin:4px;padding:9px 20px;border:1px solid #b18a62;border-radius:999px;color:#252622;font-size:12px;font-weight:bold;text-decoration:none">${escapeHtml(link.label)}</a>`,
+    )
+    .join("");
+
+  const contactLine = [info.phone, info.email, info.address].filter(Boolean).map(escapeHtml).join(" &nbsp;·&nbsp; ");
+
+  const followBlock =
+    pills || contactLine
+      ? `
+        <div style="margin-top:30px;padding-top:26px;border-top:1px solid #eee6da">
+          ${
+            pills
+              ? `<p style="margin:0 0 10px;color:#b18a62;font-size:11px;letter-spacing:3px">FOLLOW OUR WORK</p>${pills}`
+              : ""
+          }
+          ${
+            info.website
+              ? `<p style="margin:14px 0 0"><a href="${escapeHtml(info.website)}" style="color:#252622;font-size:13px">Visit our website</a></p>`
+              : ""
+          }
+          ${contactLine ? `<p style="margin:16px 0 0;color:#6f726a;font-size:12px;line-height:1.7">${contactLine}</p>` : ""}
+        </div>`
+      : "";
+
   await transporter().sendMail({
     from: `"Aadharshila Construction" <${process.env.SMTP_USER}>`,
     to: data.email,
     subject: "We received your inquiry | Aadharshila Construction",
-    text: `Dear ${data.customerName}, thank you for contacting Aadharshila Construction. We have received your inquiry about ${data.service} and will get back to you soon.`,
+    text: `Dear ${data.customerName}, thank you for contacting Aadharshila Construction. We have received your inquiry about ${data.service} and will get back to you soon.${
+      info.socials.length ? "\n\nFollow us: " + info.socials.map((l) => `${l.label} ${l.url}`).join(" | ") : ""
+    }`,
     html: `
       <div style="background:#f6f4ef;padding:28px 12px;font-family:Arial,Helvetica,sans-serif">
         <div style="max-width:520px;margin:auto;background:#ffffff;border-radius:14px;border-top:5px solid #b18a62;padding:36px 30px;text-align:center">
@@ -159,6 +221,7 @@ export async function sendCustomerConfirmation(data: InquiryEmail) {
             You can reply to this email if you'd like to add anything.<br>
             If you didn't make this request, you can safely ignore this message.
           </p>
+          ${followBlock}
         </div>
       </div>`,
     attachments: [{ filename: "logo.png", path: path.resolve("assets/logo.png"), cid: "logo" }],

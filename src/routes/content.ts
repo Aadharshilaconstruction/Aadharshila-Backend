@@ -1,11 +1,6 @@
 import express, { Router } from "express";
-import { model, Schema } from "mongoose";
+import { Content } from "../models/Content.js";
 import { isAdminRequest, requireAdmin } from "./auth.js";
-
-const Content = model(
-  "Content",
-  new Schema({ _id: String, data: Schema.Types.Mixed }, { minimize: false }),
-);
 
 // Visitors never receive unpublished items
 const visible = (data: unknown) =>
