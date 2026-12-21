@@ -73,7 +73,10 @@ router.post("/image", requireAdmin, upload.single("image"), (req, res, next) => 
       { folder: "aadharshila", resource_type: "image", allowed_formats: ["jpg", "jpeg", "png", "webp"] },
       (err, result) => {
         if (err || !result) return next(err);
-        res.json({ url: result.secure_url, publicId: result.public_id });
+        res.json({
+  url: result.secure_url.replace("/upload/", "/upload/f_auto,q_auto/"),
+  publicId: result.public_id,
+});
       },
     )
     .end(req.file.buffer);
