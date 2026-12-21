@@ -1,11 +1,11 @@
-import { Router, type Request, type RequestHandler } from "express";
+import { Router, type Request, type RequestHandler, type Response } from "express";
 import { rateLimit } from "express-rate-limit";
 import { createHmac, randomBytes, randomInt } from "node:crypto";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import { z } from "zod";
 import { Admin } from "../models/Admin.js";
-import { sendResetCode, sendSecurityAlert } from "../utils/mailer.js";
+import { sendLoginCode, sendResetCode, sendSecurityAlert } from "../utils/mailer.js";
 
 const router = Router();
 
@@ -58,6 +58,25 @@ export const requireAdmin: RequestHandler = async (req, res, next) => {
   res.status(401).json({ message: "Please sign in" });
 };
 
+const maskEmail = (email: string) => email.replace(/^(.{2}).*(@.*)$/, "$1•••$2");
+
+function startSession(req: Request, res: Response, tokenVersion: number, remember: boolean) {
+  const token = jwt.sign({ v: tokenVersion }, process.env.JWT_SECRET!, {
+    algorithm: "HS256",
+    expiresIn: remember ? "7d" : "12h",
+  });
+  res.cookie("admin_token", token, {
+    ...cookieOptions,
+    ...(remember ? { maxAge: 7 * 24 * 60 * 60 * 1000 } : {}),
+  });
+
+  sendSecurityAlert("New admin sign-in", [
+    "Someone signed in to the admin panel.",
+    `IP address: ${req.ip}`,
+    `Device: ${(req.get("user-agent") ?? "unknown").slice(0, 120)}`,
+  ]).catch((err) => console.error("Alert failed:", err));
+}
+
 router.post("/login", limiter(10), async (req, res) => {
   const { email, password, remember } = req.body ?? {};
   const admin = (await getAdmin())!;
@@ -83,23 +102,67 @@ router.post("/login", limiter(10), async (req, res) => {
     return;
   }
 
-  await Admin.updateOne({ _id: "admin" }, { $set: { failedLogins: 0 }, $unset: { lockUntil: 1 } });
+    await Admin.updateOne({ _id: "admin" }, { $set: { failedLogins: 0 }, $unset: { lockUntil: 1 } });
 
-  const token = jwt.sign({ v: admin.tokenVersion }, process.env.JWT_SECRET!, {
-    algorithm: "HS256",
-    expiresIn: remember ? "7d" : "12h",
-  });
-  res.cookie("admin_token", token, {
-    ...cookieOptions,
-    ...(remember ? { maxAge: 7 * 24 * 60 * 60 * 1000 } : {}),
-  });
+  // LOGIN_2FA=off skips the email code (for local development only)
+  if (process.env.LOGIN_2FA === "off") {
+    startSession(req, res, admin.tokenVersion, Boolean(remember));
+    res.json({ ok: true });
+    return;
+  }
 
-  sendSecurityAlert("New admin sign-in", [
-    "Someone signed in to the admin panel.",
+  const code = String(randomInt(100000, 1000000));
+  const challenge = randomBytes(32).toString("hex");
+  await Admin.updateOne(
+    { _id: "admin" },
+    {
+      $set: {
+        loginOtpHash: hash(code),
+        loginOtpExpires: new Date(Date.now() + 5 * 60_000),
+        loginOtpAttempts: 0,
+        loginChallengeHash: hash(challenge),
+        loginRemember: Boolean(remember),
+      },
+    },
+  );
+
+  sendLoginCode(code, [
     `IP address: ${req.ip}`,
     `Device: ${(req.get("user-agent") ?? "unknown").slice(0, 120)}`,
-  ]).catch((err) => console.error("Alert failed:", err));
+  ]).catch((err) => console.error("Login code email failed:", err));
 
+  res.json({ step: "verify", challenge, sentTo: maskEmail(process.env.ADMIN_EMAIL!) });
+});
+
+router.post("/login/verify", limiter(10), async (req, res) => {
+  const { challenge, code } = req.body ?? {};
+  if (typeof challenge !== "string" || typeof code !== "string") {
+    res.status(400).json({ message: "Wrong or expired code" });
+    return;
+  }
+
+  // Count the attempt first, so the code can't be guessed endlessly
+  const admin = await Admin.findOneAndUpdate(
+    {
+      _id: "admin",
+      loginChallengeHash: hash(challenge),
+      loginOtpExpires: { $gt: new Date() },
+      loginOtpAttempts: { $lt: 5 },
+    },
+    { $inc: { loginOtpAttempts: 1 } },
+  );
+
+  if (!admin || admin.loginOtpHash !== hash(code.trim())) {
+    res.status(400).json({ message: "Wrong or expired code" });
+    return;
+  }
+
+  await Admin.updateOne(
+    { _id: "admin" },
+    { $unset: { loginOtpHash: 1, loginOtpExpires: 1, loginChallengeHash: 1, loginRemember: 1 } },
+  );
+
+  startSession(req, res, admin.tokenVersion, Boolean(admin.loginRemember));
   res.json({ ok: true });
 });
 

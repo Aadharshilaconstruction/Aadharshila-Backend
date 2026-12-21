@@ -11,6 +11,11 @@ const adminSchema = new Schema({
   resetExpires: Date,
     failedLogins: { type: Number, default: 0 },
   lockUntil: Date,
+    loginOtpHash: String,
+  loginOtpExpires: Date,
+  loginOtpAttempts: { type: Number, default: 0 },
+  loginChallengeHash: String,
+  loginRemember: Boolean,
 });
 
 export const Admin = model("Admin", adminSchema);

@@ -254,3 +254,36 @@ export async function sendSecurityAlert(title: string, details: string[]) {
     attachments: [{ filename: "logo.png", path: path.resolve("assets/logo.png"), cid: "logo" }],
   });
 }
+
+export async function sendLoginCode(code: string, details: string[]) {
+  const boxes = [...code]
+    .map(
+      (digit) =>
+        `<td style="padding:0 3px"><div style="width:38px;line-height:48px;border:1px solid #b18a62;border-radius:6px;font-size:24px;font-weight:bold;text-align:center">${digit}</div></td>`,
+    )
+    .join("");
+
+  await transporter().sendMail({
+    from: `"Aadharshila Security" <${process.env.SMTP_USER}>`,
+    to: process.env.ADMIN_EMAIL,
+    subject: "Your Aadharshila sign-in code",
+    text: `Your sign-in code is ${code}. It expires in 5 minutes.\n\n${details.join("\n")}\n\nIf this wasn't you, do not share this code and change your password.`,
+    html: `
+      <div style="background:#f6f4ef;padding:24px 12px;font-family:Arial,sans-serif;color:#252622">
+        <div style="max-width:420px;margin:auto;background:#fff;border-radius:12px;padding:28px 16px;text-align:center;border-top:5px solid #b18a62">
+          <img src="cid:logo" alt="Aadharshila" width="100" />
+          <h2 style="margin:16px 0 6px">Confirm it's you</h2>
+          <p style="margin:0 0 20px;color:#666;font-size:14px">Enter this code to finish signing in to the admin panel.</p>
+          <table role="presentation" align="center" cellpadding="0" cellspacing="0"><tr>${boxes}</tr></table>
+          <p style="margin:20px 0 4px;color:#666;font-size:13px">Select to copy:</p>
+          <div style="display:inline-block;background:#f6f4ef;padding:8px 18px;border-radius:6px;font:bold 22px monospace;letter-spacing:4px">${code}</div>
+          <p style="margin:20px 0 0;color:#8f2f24;font-size:13px">Expires in 5 minutes.</p>
+          <div style="margin:20px 0 0;padding:12px 14px;background:#f6f4ef;border-radius:8px;text-align:left;color:#6f726a;font-size:12px;line-height:1.7">
+            ${details.map((line) => escapeHtml(line)).join("<br>")}
+          </div>
+          <p style="color:#999;font-size:12px;line-height:1.6">If this wasn't you, don't share this code and change your password right away.</p>
+        </div>
+      </div>`,
+    attachments: [{ filename: "logo.png", path: path.resolve("assets/logo.png"), cid: "logo" }],
+  });
+}
