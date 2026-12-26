@@ -22,13 +22,16 @@ const publicView = (key: string, data: unknown) => {
   return copy;
 };   
 
+const PRIVATE_KEYS = new Set(["aadharshila-admin-notifications"]);
 const router = Router();
 
 router.get("/", async (req, res) => {
   const isAdmin = await isAdminRequest(req);
   const docs = await Content.find().lean();
   const content = Object.fromEntries(
-    docs.map((doc) => [doc._id, isAdmin ? doc.data : publicView(String(doc._id), doc.data)]),
+    docs
+  .filter((doc) => isAdmin || !PRIVATE_KEYS.has(String(doc._id)))
+  .map((doc) => [doc._id, isAdmin ? doc.data : publicView(String(doc._id), doc.data)]),
   );
   res.json({ isAdmin, content });
 });
