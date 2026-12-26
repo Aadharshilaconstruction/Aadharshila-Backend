@@ -10,8 +10,8 @@ const visible = (data: unknown) =>
       )
     : data;
 
- const PRIVATE_FIELDS: Record<string, string[]> = {
-  "aadharshila-admin-settings": ["adminEmail", "adminName"],
+const PRIVATE_FIELDS: Record<string, string[]> = {
+  "aadharshila-admin-settings": ["adminEmail", "adminName", "adminPhoto"],
 };
 
 const publicView = (key: string, data: unknown) => {
