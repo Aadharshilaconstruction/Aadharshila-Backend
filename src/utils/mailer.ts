@@ -1,12 +1,59 @@
-import { Content } from "../models/Content.js";
 import path from "node:path";
 import nodemailer from "nodemailer";
+import { Content } from "../models/Content.js";
+import type { SendMailOptions } from "nodemailer";
+
+const smtpPort = Number(process.env.SMTP_PORT ?? 465);
 
 const transporter = () =>
-  nodemailer.createTransport({
-    service: "gmail",
-    auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS },
+  process.env.SMTP_HOST
+    ? nodemailer.createTransport({
+        host: process.env.SMTP_HOST,
+        port: smtpPort,
+        secure: smtpPort === 465,
+        auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS },
+      })
+    : nodemailer.createTransport({
+        service: "gmail",
+        auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS },
+      });
+
+// The name people see, with an address on your verified domain
+const sender = (name: string) => `"${name}" <${process.env.MAIL_FROM ?? process.env.SMTP_USER}>`;
+
+interface Mail {
+  from: string;
+  to?: string;
+  subject: string;
+  text: string;
+  html?: string;
+  replyTo?: string;
+  attachments?: SendMailOptions["attachments"];
+}
+
+// Uses Resend's web API when RESEND_API_KEY is set (needed on Render's free plan), otherwise SMTP
+async function deliver(mail: Mail) {
+  const apiKey = process.env.RESEND_API_KEY;
+  if (!apiKey) {
+    await transporter().sendMail(mail);
+    return;
+  }
+
+  const response = await fetch("https://api.resend.com/emails", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      from: mail.from,
+      to: (mail.to ?? "").split(",").map((address) => address.trim()).filter(Boolean),
+      subject: mail.subject,
+      text: mail.text,
+      // the logo is attached in SMTP mode; over the web API it loads from LOGO_URL instead
+      html: mail.html?.replaceAll("cid:logo", process.env.LOGO_URL ?? ""),
+      reply_to: mail.replyTo,
+    }),
   });
+  if (!response.ok) throw new Error(`Email API error ${response.status}: ${await response.text()}`);
+}
 
 interface InquiryEmail {
   customerName: string;
@@ -26,7 +73,7 @@ const escapeHtml = (value: string) =>
 export async function sendInquiryEmail(data: InquiryEmail) {
   const digits = data.phone.replace(/\D/g, "");
   const whatsapp = digits.length === 10 && digits.startsWith("9") ? `977${digits}` : digits;
-  const adminUrl = `${process.env.CLIENT_ORIGIN?.split(",")[0].trim()}/admin/inquiries`;
+  const adminUrl = `${process.env.CLIENT_ORIGIN?.split(",")[0].trim()}${process.env.ADMIN_LOGIN_PATH ?? "/admin/login"}`;
   const received = new Date().toLocaleString("en-GB", {
     timeZone: "Asia/Kathmandu",
     dateStyle: "medium",
@@ -46,8 +93,8 @@ export async function sendInquiryEmail(data: InquiryEmail) {
         : "border:1px solid #252622;color:#252622;"
     }">${label}</a>`;
 
-  await transporter().sendMail({
-    from: `"Aadharshila Website" <${process.env.SMTP_USER}>`,
+  await deliver({
+    from: sender("Aadharshila Website"),
     to: process.env.NOTIFY_EMAIL,
     replyTo: data.email,
     subject: `New inquiry: ${data.service} from ${data.customerName}`,
@@ -111,8 +158,8 @@ export async function sendResetCode(code: string) {
     )
     .join("");
 
-  await transporter().sendMail({
-    from: `"Aadharshila Construction" <${process.env.SMTP_USER}>`,
+  await deliver({
+    from: sender("Aadharshila Construction"),
     to: process.env.ADMIN_EMAIL,
     subject: "Your Aadharshila verification code",
     text: `Your code is ${code}. It expires in 2 minutes.`,
@@ -192,8 +239,8 @@ export async function sendCustomerConfirmation(data: InquiryEmail) {
         </div>`
       : "";
 
-  await transporter().sendMail({
-    from: `"Aadharshila Construction" <${process.env.SMTP_USER}>`,
+  await deliver({
+    from: sender("Aadharshila Construction"),
     to: data.email,
     subject: "We received your inquiry | Aadharshila Construction",
     text: `Dear ${data.customerName}, thank you for contacting Aadharshila Construction. We have received your inquiry about ${data.service} and will get back to you soon.${
@@ -231,8 +278,8 @@ export async function sendSecurityAlert(title: string, details: string[]) {
   const when = new Date().toLocaleString("en-GB", { timeZone: "Asia/Kathmandu", dateStyle: "medium", timeStyle: "short" });
   const lines = [...details, `Time: ${when} (Nepal time)`];
 
-  await transporter().sendMail({
-    from: `"Aadharshila Security" <${process.env.SMTP_USER}>`,
+  await deliver({
+    from: sender("Aadharshila Security"),
     to: process.env.ADMIN_EMAIL,
     subject: `Security alert: ${title}`,
     text: [title, ...lines].join("\n"),
@@ -263,8 +310,8 @@ export async function sendLoginCode(code: string, details: string[]) {
     )
     .join("");
 
-  await transporter().sendMail({
-    from: `"Aadharshila Security" <${process.env.SMTP_USER}>`,
+  await deliver({
+    from: sender("Aadharshila Security"),
     to: process.env.ADMIN_EMAIL,
     subject: "Your Aadharshila sign-in code",
     text: `Your sign-in code is ${code}. It expires in 5 minutes.\n\n${details.join("\n")}\n\nIf this wasn't you, do not share this code and change your password.`,

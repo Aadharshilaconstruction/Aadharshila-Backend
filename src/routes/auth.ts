@@ -19,9 +19,13 @@ const limiter = (limit: number) =>
 const hash = (value: string) =>
   createHmac("sha256", process.env.JWT_SECRET!).update(value).digest("hex");
 
+// "none" is only for testing on separate free addresses (vercel.app + onrender.com).
+// With your own domain, leave it unset.
+const sameSite = (process.env.COOKIE_SAMESITE === "none" ? "none" : "lax") as "none" | "lax";
+
 const cookieOptions = {
   httpOnly: true,
-  sameSite: "lax" as const,
+  sameSite,
   secure: process.env.NODE_ENV === "production",
 };
 

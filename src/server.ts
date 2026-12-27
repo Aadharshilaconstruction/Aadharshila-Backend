@@ -11,7 +11,7 @@ import inquiryRoutes from "./routes/inquiries.js";
 import comparisonRoutes from "./routes/comparisons.js";
 import contentRoutes from "./routes/content.js";
 
-setServers(["8.8.8.8", "1.1.1.1"]);
+if (process.env.NODE_ENV !== "production") setServers(["8.8.8.8", "1.1.1.1"]);
 
 const { PORT = "5000", MONGODB_URI, CLIENT_ORIGIN } = process.env;
 if (!MONGODB_URI || !CLIENT_ORIGIN) {
